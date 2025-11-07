@@ -1,0 +1,1065 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D 水族箱</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: #0a0a0a;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: #e0e0e0;
+            font-size: 14px;
+            pointer-events: none;
+            z-index: 100;
+            background: rgba(20, 20, 20, 0.8);
+            padding: 10px 15px;
+            border-radius: 8px;
+            backdrop-filter: blur(5px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        #quality-toggle {
+            position: absolute;
+            bottom: 10px;
+            right: 10px;
+            background: rgba(20, 20, 20, 0.8);
+            color: #e0e0e0;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 8px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            pointer-events: all;
+            font-size: 12px;
+            transition: all 0.3s ease;
+            backdrop-filter: blur(5px);
+        }
+        
+        #quality-toggle:hover {
+            background: rgba(40, 40, 40, 0.9);
+            transform: scale(1.05);
+        }
+        
+        #instructions {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            color: #a0a0a0;
+            font-size: 12px;
+            pointer-events: none;
+            background: rgba(20, 20, 20, 0.6);
+            padding: 8px 12px;
+            border-radius: 6px;
+            backdrop-filter: blur(5px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+    </style>
+</head>
+<body>
+    <div id="ui">
+        <div>FPS: <span id="fps">0</span></div>
+        <div>鱼群: <span id="school-count">0</span></div>
+        <div>独行鱼: <span id="solo-count">0</span></div>
+        <div>底栖鱼: <span id="bottom-count">0</span></div>
+        <div>食物: <span id="food-count">0</span></div>
+    </div>
+    
+    <button id="quality-toggle">高画质</button>
+    
+    <div id="instructions">
+        点击水面投食 | 拖拽旋转视角 | 滚轮缩放
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // 配置参数
+        const CONFIG = {
+            // 性能设置
+            highQuality: true,
+            
+            // 水族箱尺寸
+            tankWidth: 12,
+            tankHeight: 10,
+            tankDepth: 8,
+            
+            // 鱼类数量
+            schoolFishCount: 25,
+            soloFishCount: 8,
+            bottomFishCount: 5,
+            
+            // 水草数量
+            seaweedClusters: 12,
+            
+            // 粒子系统
+            particleCount: 200,
+            foodCount: 0,
+            maxFood: 15,
+            
+            // 视觉效果
+            causticIntensity: 0.8,
+            lightShaftIntensity: 0.6,
+            waterColor: 0x2a4a3a,
+            fogColor: 0x1a2a22
+        };
+
+        // 全局变量
+        let scene, camera, renderer, controls;
+        let clock = new THREE.Clock();
+        let frameCount = 0;
+        let lastTime = performance.now();
+        let fps = 0;
+        
+        // 场景对象
+        let tank, waterSurface, sand, pebbles = [];
+        let fishes = [];
+        let seaweeds = [];
+        let foodParticles = [];
+        let suspendedParticles = [];
+        let causticLight, ambientLight;
+        
+        // 着色器材质
+        let waterMaterial, seaweedMaterial, fishMaterials = [];
+        
+        // 初始化场景
+        function init() {
+            // 创建场景
+            scene = new THREE.Scene();
+            scene.fog = new THREE.Fog(CONFIG.fogColor, 5, 30);
+            
+            // 创建相机
+            camera = new THREE.PerspectiveCamera(
+                60,
+                window.innerWidth / window.innerHeight,
+                0.1,
+                1000
+            );
+            camera.position.set(0, 5, 20);
+            
+            // 创建渲染器
+            renderer = new THREE.WebGLRenderer({ 
+                antialias: true,
+                alpha: true,
+                powerPreference: 'high-performance'
+            });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.2;
+            document.body.appendChild(renderer.domElement);
+            
+            // 创建控制器
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.minDistance = 8;
+            controls.maxDistance = 40;
+            controls.maxPolarAngle = Math.PI * 0.8;
+            controls.minPolarAngle = Math.PI * 0.1;
+            
+            // 创建光照
+            setupLighting();
+            
+            // 创建水族箱
+            createTank();
+            
+            // 创建水底环境
+            createUnderwaterEnvironment();
+            
+            // 创建水面
+            createWaterSurface();
+            
+            // 创建水草
+            createSeaweeds();
+            
+            // 创建鱼类
+            createFishes();
+            
+            // 创建粒子系统
+            createParticleSystems();
+            
+            // 添加事件监听
+            setupEventListeners();
+            
+            // 开始动画循环
+            animate();
+        }
+        
+        // 设置光照
+        function setupLighting() {
+            // 环境光
+            ambientLight = new THREE.AmbientLight(0x404040, 0.4);
+            scene.add(ambientLight);
+            
+            // 主光源（模拟室内灯光）
+            const mainLight = new THREE.DirectionalLight(0xfff8dc, 1.2);
+            mainLight.position.set(5, 15, 5);
+            mainLight.castShadow = true;
+            mainLight.shadow.mapSize.width = 2048;
+            mainLight.shadow.mapSize.height = 2048;
+            mainLight.shadow.camera.near = 0.5;
+            mainLight.shadow.camera.far = 50;
+            mainLight.shadow.camera.left = -15;
+            mainLight.shadow.camera.right = 15;
+            mainLight.shadow.camera.top = 15;
+            mainLight.shadow.camera.bottom = -15;
+            scene.add(mainLight);
+            
+            // 焦散光（模拟阳光折射）
+            causticLight = new THREE.SpotLight(0xffd700, 2, 30, Math.PI / 6, 0.3);
+            causticLight.position.set(0, 12, 0);
+            causticLight.target.position.set(0, -5, 0);
+            causticLight.castShadow = true;
+            scene.add(causticLight);
+            scene.add(causticLight.target);
+        }
+        
+        // 创建水族箱
+        function createTank() {
+            const glassGeometry = new THREE.BoxGeometry(
+                CONFIG.tankWidth,
+                CONFIG.tankHeight,
+                CONFIG.tankDepth
+            );
+            
+            // 玻璃材质
+            const glassMaterial = new THREE.MeshPhysicalMaterial({
+                color: 0x111111,
+                transparent: true,
+                opacity: 0.1,
+                roughness: 0.05,
+                metalness: 0.1,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.1,
+                side: THREE.DoubleSide
+            });
+            
+            tank = new THREE.Mesh(glassGeometry, glassMaterial);
+            tank.position.y = CONFIG.tankHeight / 2;
+            scene.add(tank);
+            
+            // 添加玻璃边框
+            const edges = new THREE.EdgesGeometry(glassGeometry);
+            const lineMaterial = new THREE.LineBasicMaterial({ 
+                color: 0x333333,
+                transparent: true,
+                opacity: 0.6
+            });
+            const wireframe = new THREE.LineSegments(edges, lineMaterial);
+            wireframe.position.copy(tank.position);
+            scene.add(wireframe);
+        }
+        
+        // 创建水底环境
+        function createUnderwaterEnvironment() {
+            // 底砂
+            const sandGeometry = new THREE.PlaneGeometry(
+                CONFIG.tankWidth - 0.5,
+                CONFIG.tankDepth - 0.5
+            );
+            const sandMaterial = new THREE.MeshLambertMaterial({ 
+                color: 0x8b7355,
+                transparent: true,
+                opacity: 0.9
+            });
+            sand = new THREE.Mesh(sandGeometry, sandMaterial);
+            sand.rotation.x = -Math.PI / 2;
+            sand.position.y = 0.1;
+            sand.receiveShadow = true;
+            scene.add(sand);
+            
+            // 鹅卵石
+            const pebbleGeometry = new THREE.SphereGeometry(0.2, 8, 6);
+            const pebbleMaterial = new THREE.MeshLambertMaterial({ 
+                color: 0x696969,
+                transparent: true,
+                opacity: 0.8
+            });
+            
+            for (let i = 0; i < 20; i++) {
+                const pebble = new THREE.Mesh(pebbleGeometry, pebbleMaterial);
+                pebble.position.set(
+                    (Math.random() - 0.5) * (CONFIG.tankWidth - 1),
+                    0.2,
+                    (Math.random() - 0.5) * (CONFIG.tankDepth - 1)
+                );
+                pebble.scale.setScalar(0.5 + Math.random() * 1.5);
+                pebble.castShadow = true;
+                pebble.receiveShadow = true;
+                pebbles.push(pebble);
+                scene.add(pebble);
+            }
+        }
+        
+        // 创建水面
+        function createWaterSurface() {
+            const waterGeometry = new THREE.PlaneGeometry(
+                CONFIG.tankWidth - 0.2,
+                CONFIG.tankDepth - 0.2,
+                64,
+                64
+            );
+            
+            // 水面着色器
+            const waterVertexShader = `
+                uniform float time;
+                varying vec2 vUv;
+                varying vec3 vPosition;
+                
+                void main() {
+                    vUv = uv;
+                    vec3 pos = position;
+                    
+                    // Gerstner wave
+                    float wave1 = sin(pos.x * 0.5 + time * 2.0) * 0.05;
+                    float wave2 = sin(pos.y * 0.3 + time * 1.5) * 0.03;
+                    float wave3 = sin((pos.x + pos.y) * 0.2 + time * 1.8) * 0.04;
+                    
+                    pos.z += wave1 + wave2 + wave3;
+                    
+                    vPosition = pos;
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+                }
+            `;
+            
+            const waterFragmentShader = `
+                uniform vec3 waterColor;
+                uniform float time;
+                varying vec2 vUv;
+                varying vec3 vPosition;
+                
+                void main() {
+                    vec3 normal = normalize(cross(
+                        dFdx(vPosition),
+                        dFdy(vPosition)
+                    ));
+                    
+                    // Fresnel effect
+                    vec3 viewDirection = normalize(cameraPosition - vPosition);
+                    float fresnel = pow(1.0 - dot(viewDirection, normal), 3.0);
+                    
+                    // 高光
+                    vec3 lightDirection = normalize(vec3(0.5, 1.0, 0.3));
+                    float specular = pow(max(0.0, dot(reflect(-viewDirection, normal), lightDirection)), 32.0);
+                    
+                    // 基础颜色
+                    vec3 color = waterColor;
+                    
+                    // 添加高光闪烁
+                    color += vec3(1.0, 1.0, 0.9) * specular * 0.5;
+                    
+                    // 透明度
+                    float alpha = 0.3 + fresnel * 0.4;
+                    
+                    gl_FragColor = vec4(color, alpha);
+                }
+            `;
+            
+            waterMaterial = new THREE.ShaderMaterial({
+                vertexShader: waterVertexShader,
+                fragmentShader: waterFragmentShader,
+                uniforms: {
+                    time: { value: 0 },
+                    waterColor: { value: new THREE.Color(CONFIG.waterColor) }
+                },
+                transparent: true,
+                side: THREE.DoubleSide
+            });
+            
+            waterSurface = new THREE.Mesh(waterGeometry, waterMaterial);
+            waterSurface.rotation.x = -Math.PI / 2;
+            waterSurface.position.y = CONFIG.tankHeight - 0.1;
+            scene.add(waterSurface);
+        }
+        
+        // 创建水草
+        function createSeaweeds() {
+            const seaweedVertexShader = `
+                uniform float time;
+                attribute vec3 originalPosition;
+                varying vec2 vUv;
+                
+                void main() {
+                    vUv = uv;
+                    vec3 pos = position;
+                    
+                    // 基于时间的摆动
+                    float wave = sin(time * 2.0 + originalPosition.x * 0.5) * 0.3;
+                    float wave2 = cos(time * 1.5 + originalPosition.z * 0.3) * 0.2;
+                    
+                    // 根部固定，顶部摆动
+                    float influence = (position.y + 2.0) / 4.0;
+                    pos.x += wave * influence;
+                    pos.z += wave2 * influence;
+                    
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+                }
+            `;
+            
+            const seaweedFragmentShader = `
+                uniform vec3 color;
+                varying vec2 vUv;
+                
+                void main() {
+                    gl_FragColor = vec4(color, 0.8);
+                }
+            `;
+            
+            seaweedMaterial = new THREE.ShaderMaterial({
+                vertexShader: seaweedVertexShader,
+                fragmentShader: seaweedFragmentShader,
+                uniforms: {
+                    time: { value: 0 },
+                    color: { value: new THREE.Color(0x3a5f3a) }
+                },
+                transparent: true,
+                side: THREE.DoubleSide
+            });
+            
+            for (let i = 0; i < CONFIG.seaweedClusters; i++) {
+                const height = 2 + Math.random() * 3;
+                const seaweedGeometry = new THREE.PlaneGeometry(0.3, height, 1, 8);
+                
+                // 存储原始位置
+                const positions = seaweedGeometry.attributes.position.array;
+                const originalPositions = new Float32Array(positions.length);
+                for (let j = 0; j < positions.length; j++) {
+                    originalPositions[j] = positions[j];
+                }
+                seaweedGeometry.setAttribute('originalPosition', new THREE.BufferAttribute(originalPositions, 3));
+                
+                const seaweed = new THREE.Mesh(seaweedGeometry, seaweedMaterial);
+                seaweed.position.set(
+                    (Math.random() - 0.5) * (CONFIG.tankWidth - 2),
+                    height / 2,
+                    (Math.random() - 0.5) * (CONFIG.tankDepth - 2)
+                );
+                seaweed.rotation.y = Math.random() * Math.PI * 2;
+                seaweeds.push(seaweed);
+                scene.add(seaweed);
+            }
+        }
+        
+        // 创建鱼类
+        function createFishes() {
+            // 鱼材质
+            const fishColors = [
+                0xffa07a, // 浅珊瑚色
+                0xffd700, // 金色
+                0xf0e68c, // 卡其色
+                0xdaa520, // 金麒麟色
+                0xcd853f  // 秘鲁色
+            ];
+            
+            // 创建鱼几何体
+            function createFishGeometry(size) {
+                const geometry = new THREE.SphereGeometry(size, 12, 8);
+                // 变形为鱼形
+                const positions = geometry.attributes.position.array;
+                for (let i = 0; i < positions.length; i += 3) {
+                    const x = positions[i];
+                    const y = positions[i + 1];
+                    const z = positions[i + 2];
+                    
+                    // 拉长身体
+                    positions[i] = x * 1.8;
+                    positions[i + 1] = y * 1.2;
+                    positions[i + 2] = z * 0.8;
+                }
+                geometry.attributes.position.needsUpdate = true;
+                geometry.computeVertexNormals();
+                return geometry;
+            }
+            
+            // 创建鱼材质
+            function createFishMaterial(color) {
+                return new THREE.MeshPhongMaterial({
+                    color: color,
+                    shininess: 100,
+                    specular: 0x222222,
+                    transparent: true,
+                    opacity: 0.9
+                });
+            }
+            
+            // 群游鱼
+            for (let i = 0; i < CONFIG.schoolFishCount; i++) {
+                const size = 0.15 + Math.random() * 0.1;
+                const geometry = createFishGeometry(size);
+                const color = fishColors[Math.floor(Math.random() * fishColors.length)];
+                const material = createFishMaterial(color);
+                
+                const fish = new THREE.Mesh(geometry, material);
+                fish.position.set(
+                    (Math.random() - 0.5) * (CONFIG.tankWidth - 2),
+                    3 + Math.random() * 4,
+                    (Math.random() - 0.5) * (CONFIG.tankDepth - 2)
+                );
+                fish.castShadow = true;
+                
+                fish.userData = {
+                    type: 'school',
+                    velocity: new THREE.Vector3(
+                        (Math.random() - 0.5) * 0.02,
+                        0,
+                        (Math.random() - 0.5) * 0.02
+                    ),
+                    size: size,
+                    originalColor: color,
+                    targetFood: null,
+                    eating: false,
+                    satiated: false,
+                    satiationTime: 0
+                };
+                
+                fishes.push(fish);
+                scene.add(fish);
+            }
+            
+            // 独行鱼
+            for (let i = 0; i < CONFIG.soloFishCount; i++) {
+                const size = 0.25 + Math.random() * 0.15;
+                const geometry = createFishGeometry(size);
+                const color = fishColors[Math.floor(Math.random() * fishColors.length)];
+                const material = createFishMaterial(color);
+                
+                const fish = new THREE.Mesh(geometry, material);
+                fish.position.set(
+                    (Math.random() - 0.5) * (CONFIG.tankWidth - 3),
+                    2 + Math.random() * 5,
+                    (Math.random() - 0.5) * (CONFIG.tankDepth - 3)
+                );
+                fish.castShadow = true;
+                
+                fish.userData = {
+                    type: 'solo',
+                    velocity: new THREE.Vector3(),
+                    size: size,
+                    originalColor: color,
+                    noiseOffset: Math.random() * 1000,
+                    targetFood: null,
+                    eating: false,
+                    satiated: false,
+                    satiationTime: 0
+                };
+                
+                fishes.push(fish);
+                scene.add(fish);
+            }
+            
+            // 底栖鱼
+            for (let i = 0; i < CONFIG.bottomFishCount; i++) {
+                const size = 0.2 + Math.random() * 0.1;
+                const geometry = createFishGeometry(size);
+                const color = fishColors[Math.floor(Math.random() * fishColors.length)];
+                const material = createFishMaterial(color);
+                
+                const fish = new THREE.Mesh(geometry, material);
+                fish.position.set(
+                    (Math.random() - 0.5) * (CONFIG.tankWidth - 2),
+                    0.5 + Math.random() * 1.5,
+                    (Math.random() - 0.5) * (CONFIG.tankDepth - 2)
+                );
+                fish.castShadow = true;
+                
+                fish.userData = {
+                    type: 'bottom',
+                    velocity: new THREE.Vector3(),
+                    size: size,
+                    originalColor: color,
+                    noiseOffset: Math.random() * 1000,
+                    targetFood: null,
+                    eating: false,
+                    avoidLight: true,
+                    satiated: false,
+                    satiationTime: 0
+                };
+                
+                fishes.push(fish);
+                scene.add(fish);
+            }
+        }
+        
+        // 创建粒子系统
+        function createParticleSystems() {
+            // 悬浮微粒
+            const particleGeometry = new THREE.BufferGeometry();
+            const particlePositions = new Float32Array(CONFIG.particleCount * 3);
+            const particleVelocities = new Float32Array(CONFIG.particleCount * 3);
+            
+            for (let i = 0; i < CONFIG.particleCount; i++) {
+                particlePositions[i * 3] = (Math.random() - 0.5) * (CONFIG.tankWidth - 1);
+                particlePositions[i * 3 + 1] = Math.random() * (CONFIG.tankHeight - 1);
+                particlePositions[i * 3 + 2] = (Math.random() - 0.5) * (CONFIG.tankDepth - 1);
+                
+                particleVelocities[i * 3] = (Math.random() - 0.5) * 0.01;
+                particleVelocities[i * 3 + 1] = Math.random() * 0.005;
+                particleVelocities[i * 3 + 2] = (Math.random() - 0.5) * 0.01;
+            }
+            
+            particleGeometry.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
+            
+            const particleMaterial = new THREE.PointsMaterial({
+                color: 0xa0a0a0,
+                size: 0.05,
+                transparent: true,
+                opacity: 0.6,
+                blending: THREE.AdditiveBlending
+            });
+            
+            const particles = new THREE.Points(particleGeometry, particleMaterial);
+            scene.add(particles);
+            suspendedParticles.push(particles);
+        }
+        
+        // 投食
+        function dropFood(x, y) {
+            if (CONFIG.foodCount >= CONFIG.maxFood) return;
+            
+            // 将屏幕坐标转换为世界坐标
+            const vector = new THREE.Vector3(
+                (x / window.innerWidth) * 2 - 1,
+                -(y / window.innerHeight) * 2 + 1,
+                0.5
+            );
+            vector.unproject(camera);
+            
+            const dir = vector.sub(camera.position).normalize();
+            const distance = -camera.position.y / dir.y;
+            const pos = camera.position.clone().add(dir.multiplyScalar(distance));
+            
+            // 创建食物颗粒
+            for (let i = 0; i < 3; i++) {
+                const foodGeometry = new THREE.SphereGeometry(0.05, 8, 6);
+                const foodMaterial = new THREE.MeshLambertMaterial({ 
+                    color: 0xffd700,
+                    transparent: true,
+                    opacity: 0.9
+                });
+                
+                const food = new THREE.Mesh(foodGeometry, foodMaterial);
+                food.position.set(
+                    pos.x + (Math.random() - 0.5) * 0.5,
+                    CONFIG.tankHeight - 0.5,
+                    pos.z + (Math.random() - 0.5) * 0.5
+                );
+                
+                food.userData = {
+                    velocity: new THREE.Vector3(
+                        (Math.random() - 0.5) * 0.01,
+                        -0.02,
+                        (Math.random() - 0.5) * 0.01
+                    ),
+                    life: 300 // 5秒生命周期（60fps）
+                };
+                
+                foodParticles.push(food);
+                scene.add(food);
+                CONFIG.foodCount++;
+            }
+            
+            updateUI();
+        }
+        
+        // 更新鱼类AI
+        function updateFishes(deltaTime) {
+            fishes.forEach(fish => {
+                const userData = fish.userData;
+                
+                // 寻找附近的食物
+                let nearestFood = null;
+                let minDistance = Infinity;
+                
+                foodParticles.forEach(food => {
+                    const distance = fish.position.distanceTo(food.position);
+                    const perceptionRange = userData.type === 'school' ? 3 : userData.type === 'solo' ? 2 : 1.5;
+                    
+                    if (distance < perceptionRange && distance < minDistance) {
+                        minDistance = distance;
+                        nearestFood = food;
+                    }
+                });
+                
+                userData.targetFood = nearestFood;
+                
+                // 根据类型更新行为
+                switch (userData.type) {
+                    case 'school':
+                        updateSchoolFish(fish, deltaTime);
+                        break;
+                    case 'solo':
+                        updateSoloFish(fish, deltaTime);
+                        break;
+                    case 'bottom':
+                        updateBottomFish(fish, deltaTime);
+                        break;
+                }
+                
+                // 检查是否吃到食物
+                if (userData.targetFood && minDistance < 0.3) {
+                    eatFood(fish, userData.targetFood);
+                }
+                
+                // 边界检测
+                checkBoundaries(fish);
+                
+                // 更新朝向
+                if (userData.velocity.length() > 0.001) {
+                    fish.lookAt(fish.position.clone().add(userData.velocity));
+                }
+                
+                // 更新颜色（进食反馈）
+                if (userData.eating) {
+                    fish.material.emissive.setHex(0x444444);
+                } else {
+                    fish.material.emissive.setHex(0x000000);
+                }
+                
+                // 更新饱腹感倒计时
+                if (userData.satiated && userData.satiationTime > 0) {
+                    userData.satiationTime -= deltaTime;
+                    if (userData.satiationTime <= 0) {
+                        userData.satiated = false;
+                        userData.satiationTime = 0;
+                    }
+                }
+            });
+        }
+        
+        // 群游鱼AI
+        function updateSchoolFish(fish, deltaTime) {
+            const userData = fish.userData;
+            
+            if (userData.targetFood) {
+                // 向食物移动
+                const direction = new THREE.Vector3()
+                    .subVectors(userData.targetFood.position, fish.position)
+                    .normalize();
+                userData.velocity.lerp(direction.multiplyScalar(0.05), 0.1);
+            } else {
+                // Boids算法
+                const separation = new THREE.Vector3();
+                const alignment = new THREE.Vector3();
+                const cohesion = new THREE.Vector3();
+                let count = 0;
+                
+                fishes.forEach(other => {
+                    if (other !== fish && other.userData.type === 'school') {
+                        const distance = fish.position.distanceTo(other.position);
+                        if (distance < 2) {
+                            // 分离
+                            const diff = new THREE.Vector3()
+                                .subVectors(fish.position, other.position)
+                                .normalize()
+                                .divideScalar(distance);
+                            separation.add(diff);
+                            
+                            // 对齐
+                            alignment.add(other.userData.velocity);
+                            
+                            // 凝聚
+                            cohesion.add(other.position);
+                            count++;
+                        }
+                    }
+                });
+                
+                if (count > 0) {
+                    separation.normalize().multiplyScalar(0.02);
+                    alignment.divideScalar(count).normalize().multiplyScalar(0.01);
+                    cohesion.divideScalar(count).sub(fish.position).normalize().multiplyScalar(0.005);
+                    
+                    userData.velocity.add(separation).add(alignment).add(cohesion);
+                }
+                
+                // 随机游动
+                userData.velocity.add(new THREE.Vector3(
+                    (Math.random() - 0.5) * 0.01,
+                    (Math.random() - 0.5) * 0.005,
+                    (Math.random() - 0.5) * 0.01
+                ));
+            }
+            
+            // 限制速度（饱腹时游得更慢）
+            const maxSpeed = userData.satiated ? 0.03 : 0.05;
+            userData.velocity.clampLength(0, maxSpeed);
+            fish.position.add(userData.velocity);
+        }
+        
+        // 独行鱼AI
+        function updateSoloFish(fish, deltaTime) {
+            const userData = fish.userData;
+            
+            if (userData.targetFood) {
+                // 缓慢接近食物
+                const direction = new THREE.Vector3()
+                    .subVectors(userData.targetFood.position, fish.position)
+                    .normalize();
+                userData.velocity.lerp(direction.multiplyScalar(0.03), 0.05);
+            } else {
+                // Perlin噪声运动
+                const time = clock.elapsedTime + userData.noiseOffset;
+                const noiseX = Math.sin(time * 0.5) * Math.cos(time * 0.3);
+                const noiseY = Math.cos(time * 0.4) * Math.sin(time * 0.6);
+                const noiseZ = Math.sin(time * 0.7) * Math.cos(time * 0.2);
+                
+                userData.velocity.lerp(new THREE.Vector3(
+                    noiseX * 0.02,
+                    noiseY * 0.01 + Math.sin(time) * 0.005,
+                    noiseZ * 0.02
+                ), 0.1);
+            }
+            
+            // 限制速度（饱腹时游得更慢）
+            const maxSpeed = userData.satiated ? 0.02 : 0.03;
+            userData.velocity.clampLength(0, maxSpeed);
+            fish.position.add(userData.velocity);
+        }
+        
+        // 底栖鱼AI
+        function updateBottomFish(fish, deltaTime) {
+            const userData = fish.userData;
+            
+            if (userData.targetFood && userData.targetFood.position.y < 2) {
+                // 快速接近底部食物
+                const direction = new THREE.Vector3()
+                    .subVectors(userData.targetFood.position, fish.position)
+                    .normalize();
+                userData.velocity.lerp(direction.multiplyScalar(0.06), 0.2);
+            } else {
+                // 在底部游动，避开强光
+                const time = clock.elapsedTime + userData.noiseOffset;
+                const lightIntensity = Math.max(0, 1 - fish.position.y / 5);
+                
+                const noiseX = Math.sin(time * 0.3) * 0.02;
+                const noiseZ = Math.cos(time * 0.4) * 0.02;
+                
+                userData.velocity.lerp(new THREE.Vector3(
+                    noiseX - lightIntensity * fish.position.x * 0.001,
+                    (Math.random() - 0.5) * 0.005,
+                    noiseZ - lightIntensity * fish.position.z * 0.001
+                ), 0.1);
+            }
+            
+            // 保持在底部
+            if (fish.position.y > 2) {
+                userData.velocity.y -= 0.01;
+            }
+            
+            // 限制速度（饱腹时游得更慢）
+            const maxSpeed = userData.satiated ? 0.025 : 0.04;
+            userData.velocity.clampLength(0, maxSpeed);
+            fish.position.add(userData.velocity);
+        }
+        
+        // 检查边界
+        function checkBoundaries(fish) {
+            const halfWidth = CONFIG.tankWidth / 2 - 0.5;
+            const halfDepth = CONFIG.tankDepth / 2 - 0.5;
+            
+            if (Math.abs(fish.position.x) > halfWidth) {
+                fish.position.x = Math.sign(fish.position.x) * halfWidth;
+                fish.userData.velocity.x *= -0.5;
+            }
+            if (fish.position.y > CONFIG.tankHeight - 1 || fish.position.y < 0.3) {
+                fish.position.y = Math.max(0.3, Math.min(CONFIG.tankHeight - 1, fish.position.y));
+                fish.userData.velocity.y *= -0.5;
+            }
+            if (Math.abs(fish.position.z) > halfDepth) {
+                fish.position.z = Math.sign(fish.position.z) * halfDepth;
+                fish.userData.velocity.z *= -0.5;
+            }
+        }
+        
+        // 吃鱼
+        function eatFood(fish, food) {
+            const index = foodParticles.indexOf(food);
+            if (index > -1) {
+                foodParticles.splice(index, 1);
+                scene.remove(food);
+                CONFIG.foodCount--;
+                
+                fish.userData.eating = true;
+                fish.userData.satiated = true;
+                fish.userData.satiationTime = 5; // 5秒饱腹感
+                
+                setTimeout(() => {
+                    fish.userData.eating = false;
+                }, 500);
+                
+                updateUI();
+            }
+        }
+        
+        // 更新食物
+        function updateFood(deltaTime) {
+            for (let i = foodParticles.length - 1; i >= 0; i--) {
+                const food = foodParticles[i];
+                const userData = food.userData;
+                
+                // 更新位置
+                food.position.add(userData.velocity);
+                
+                // 水流影响
+                const time = clock.elapsedTime;
+                food.position.x += Math.sin(time + food.position.y * 0.1) * 0.001;
+                food.position.z += Math.cos(time + food.position.y * 0.1) * 0.001;
+                
+                // 重力
+                if (food.position.y > 0.3) {
+                    userData.velocity.y -= 0.0005; // 水中重力
+                } else {
+                    userData.velocity.y = 0;
+                    food.position.y = 0.3; // 沉底
+                }
+                
+                // 生命周期
+                userData.life--;
+                if (userData.life <= 0) {
+                    foodParticles.splice(i, 1);
+                    scene.remove(food);
+                    CONFIG.foodCount--;
+                    updateUI();
+                }
+            }
+        }
+        
+        // 更新悬浮粒子
+        function updateSuspendedParticles(deltaTime) {
+            suspendedParticles.forEach(particles => {
+                const positions = particles.geometry.attributes.position.array;
+                
+                for (let i = 0; i < positions.length; i += 3) {
+                    // 缓慢上升
+                    positions[i + 1] += 0.001;
+                    
+                    // 水流漂移
+                    const time = clock.elapsedTime;
+                    positions[i] += Math.sin(time + positions[i + 1] * 0.1) * 0.0005;
+                    positions[i + 2] += Math.cos(time + positions[i + 1] * 0.1) * 0.0005;
+                    
+                    // 循环
+                    if (positions[i + 1] > CONFIG.tankHeight - 1) {
+                        positions[i + 1] = 0.5;
+                        positions[i] = (Math.random() - 0.5) * (CONFIG.tankWidth - 1);
+                        positions[i + 2] = (Math.random() - 0.5) * (CONFIG.tankDepth - 1);
+                    }
+                }
+                
+                particles.geometry.attributes.position.needsUpdate = true;
+            });
+        }
+        
+        // 更新UI
+        function updateUI() {
+            document.getElementById('fps').textContent = Math.round(fps);
+            document.getElementById('school-count').textContent = fishes.filter(f => f.userData.type === 'school').length;
+            document.getElementById('solo-count').textContent = fishes.filter(f => f.userData.type === 'solo').length;
+            document.getElementById('bottom-count').textContent = fishes.filter(f => f.userData.type === 'bottom').length;
+            document.getElementById('food-count').textContent = CONFIG.foodCount;
+        }
+        
+        // 设置事件监听
+        function setupEventListeners() {
+            // 窗口大小调整
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+            
+            // 点击投食
+            renderer.domElement.addEventListener('click', (event) => {
+                dropFood(event.clientX, event.clientY);
+            });
+            
+            // 画质切换
+            document.getElementById('quality-toggle').addEventListener('click', () => {
+                CONFIG.highQuality = !CONFIG.highQuality;
+                document.getElementById('quality-toggle').textContent = CONFIG.highQuality ? '高画质' : '低画质';
+                
+                if (CONFIG.highQuality) {
+                    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                    scene.fog.near = 5;
+                    scene.fog.far = 30;
+                } else {
+                    renderer.setPixelRatio(1);
+                    scene.fog.near = 8;
+                    scene.fog.far = 20;
+                }
+            });
+        }
+        
+        // 动画循环
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            const deltaTime = clock.getDelta();
+            const elapsedTime = clock.getElapsedTime();
+            
+            // 更新控制器
+            controls.update();
+            
+            // 更新水面
+            if (waterMaterial) {
+                waterMaterial.uniforms.time.value = elapsedTime;
+            }
+            
+            // 更新水草
+            if (seaweedMaterial) {
+                seaweedMaterial.uniforms.time.value = elapsedTime;
+            }
+            
+            // 更新焦散光
+            causticLight.position.x = Math.sin(elapsedTime * 0.5) * 3;
+            causticLight.position.z = Math.cos(elapsedTime * 0.5) * 3;
+            causticLight.intensity = 1.5 + Math.sin(elapsedTime * 2) * 0.5;
+            
+            // 更新鱼类
+            updateFishes(deltaTime);
+            
+            // 更新食物
+            updateFood(deltaTime);
+            
+            // 更新悬浮粒子
+            updateSuspendedParticles(deltaTime);
+            
+            // 渲染场景
+            renderer.render(scene, camera);
+            
+            // 计算FPS
+            frameCount++;
+            if (frameCount % 60 === 0) {
+                const currentTime = performance.now();
+                fps = 60000 / (currentTime - lastTime);
+                lastTime = currentTime;
+                updateUI();
+            }
+        }
+        
+        // 启动应用
+        init();
+    </script>
+</body>
+</html>

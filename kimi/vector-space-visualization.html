@@ -1,0 +1,1665 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>大语言模型向量空间可视化</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            background: linear-gradient(135deg, #0c0e1a 0%, #1a1d2e 100%);
+        }
+        
+        #container {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+        }
+        
+        #control-panel {
+            position: absolute;
+            right: 20px;
+            top: 20px;
+            width: 280px;
+            background: rgba(25, 28, 40, 0.95);
+            border-radius: 12px;
+            padding: 20px;
+            color: white;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+            z-index: 1000;
+        }
+        
+        #control-panel h2 {
+            font-size: 18px;
+            margin-bottom: 15px;
+            color: #4a9eff;
+            text-align: center;
+        }
+        
+        .word-button {
+            display: block;
+            width: 100%;
+            padding: 12px;
+            margin: 8px 0;
+            background: linear-gradient(135deg, #2a2d3e 0%, #3a3d4e 100%);
+            border: 1px solid rgba(74, 158, 255, 0.3);
+            border-radius: 8px;
+            color: #e0e0e0;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-size: 14px;
+            font-weight: 500;
+        }
+        
+        .word-button:hover {
+            background: linear-gradient(135deg, #3a3d4e 0%, #4a4d5e 100%);
+            border-color: #4a9eff;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(74, 158, 255, 0.2);
+        }
+        
+        .word-button.active {
+            background: linear-gradient(135deg, #ff4a4a 0%, #ff6a6a 100%);
+            border-color: #ff4a4a;
+            color: white;
+        }
+        
+        .first-person-button {
+            display: block;
+            width: 100%;
+            padding: 12px;
+            margin: 15px 0 8px 0;
+            background: linear-gradient(135deg, #4a9eff 0%, #6aafff 100%);
+            border: 1px solid rgba(74, 158, 255, 0.5);
+            border-radius: 8px;
+            color: white;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-size: 14px;
+            font-weight: 500;
+            text-align: center;
+        }
+        
+        .first-person-button:hover {
+            background: linear-gradient(135deg, #6aafff 0%, #8ac6ff 100%);
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(74, 158, 255, 0.3);
+        }
+        
+        .first-person-button.active {
+            background: linear-gradient(135deg, #ff6a4a 0%, #ff8a6a 100%);
+            border-color: #ff6a4a;
+        }
+        
+        .wander-button {
+            display: block;
+            width: 100%;
+            padding: 12px;
+            margin: 8px 0;
+            background: linear-gradient(135deg, #9b59b6 0%, #b47fcc 100%);
+            border: 1px solid rgba(155, 89, 182, 0.5);
+            border-radius: 8px;
+            color: white;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-size: 14px;
+            font-weight: 500;
+            text-align: center;
+        }
+        
+        .wander-button:hover {
+            background: linear-gradient(135deg, #b47fcc 0%, #c9a3d9 100%);
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(155, 89, 182, 0.3);
+        }
+        
+        .wander-button.active {
+            background: linear-gradient(135deg, #e74c3c 0%, #ec7063 100%);
+            border-color: #e74c3c;
+        }
+        
+        #info-panel {
+            position: absolute;
+            left: 20px;
+            bottom: 20px;
+            background: rgba(25, 28, 40, 0.95);
+            color: white;
+            padding: 15px;
+            border-radius: 8px;
+            font-size: 12px;
+            max-width: 300px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            display: none;
+        }
+        
+        #info-panel h3 {
+            color: #4a9eff;
+            margin-bottom: 10px;
+            font-size: 14px;
+        }
+        
+        #info-panel p {
+            margin: 5px 0;
+            line-height: 1.4;
+        }
+        
+        .tooltip {
+            position: absolute;
+            background: rgba(0, 0, 0, 0.9);
+            color: white;
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 12px;
+            pointer-events: none;
+            z-index: 2000;
+            display: none;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 18px;
+            z-index: 1000;
+        }
+        
+        .axis-label {
+            position: absolute;
+            color: #4a9eff;
+            font-size: 14px;
+            font-weight: bold;
+            pointer-events: none;
+            z-index: 500;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="loading">加载中...</div>
+        
+        <div id="control-panel">
+            <h2>词语查询</h2>
+            <div id="word-buttons"></div>
+            <button class="first-person-button" id="firstPersonBtn">Follow Query (First-Person) [F]</button>
+            <button class="wander-button" id="wanderBtn">Query Vector Wander</button>
+        </div>
+        
+        <div id="info-panel">
+            <h3>选中词语信息</h3>
+            <div id="selected-word"></div>
+            <div id="similar-words"></div>
+        </div>
+        
+        <div class="tooltip" id="tooltip"></div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script>
+        // 向量数据 - 更离散的分布
+        const vectors = {
+            'attention': [0.95, 0.1, 0.3],
+            'model': [0.2, 0.85, 0.4],
+            'knowledge': [0.1, 0.2, 0.9],
+            'learning': [0.85, 0.9, 0.1],
+            'multimodal': [0.3, 0.3, 0.85],
+            'reasoning': [0.7, 0.6, 0.7],
+            'memory': [0.15, 0.7, 0.2],
+            'language': [0.9, 0.4, 0.15],
+            'neural': [0.4, 0.15, 0.8],
+            'embedding': [0.6, 0.8, 0.5],
+            'transformer': [0.8, 0.1, 0.6],
+            'context': [0.25, 0.6, 0.75],
+            'generation': [0.5, 0.95, 0.3],
+            'understanding': [0.75, 0.5, 0.25],
+            'processing': [0.35, 0.25, 0.65],
+            'intelligence': [0.65, 0.7, 0.85],
+            'network': [0.85, 0.3, 0.1],
+            'algorithm': [0.2, 0.65, 0.6],
+            'optimization': [0.45, 0.8, 0.75],
+            'training': [0.55, 0.45, 0.2]
+        };
+
+        // 余弦相似度计算
+        function cosineSimilarity(vec1, vec2) {
+            const dotProduct = vec1.reduce((sum, val, i) => sum + val * vec2[i], 0);
+            const magnitude1 = Math.sqrt(vec1.reduce((sum, val) => sum + val * val, 0));
+            const magnitude2 = Math.sqrt(vec2.reduce((sum, val) => sum + val * val, 0));
+            return dotProduct / (magnitude1 * magnitude2);
+        }
+
+        // 获取最相似的词语
+        function getMostSimilarWords(targetWord, topN = 5) {
+            const targetVector = vectors[targetWord];
+            const similarities = [];
+            
+            for (const [word, vector] of Object.entries(vectors)) {
+                if (word !== targetWord) {
+                    const similarity = cosineSimilarity(targetVector, vector);
+                    similarities.push({ word, similarity, vector });
+                }
+            }
+            
+            return similarities.sort((a, b) => b.similarity - a.similarity).slice(0, topN);
+        }
+
+        // Three.js 场景设置
+        let scene, camera, renderer, controls;
+        let wordMeshes = {};
+        let wordLabels = {};
+        let connectionLines = [];
+        let selectedWord = null;
+        let particles;
+        
+        // 第一视角模式相关变量
+        let firstPersonMode = false;
+        let firstPersonBtn = null;
+        let originalCameraPosition = null;
+        let originalControlsTarget = null;
+        let firstPersonControls = {
+            forward: false,
+            backward: false,
+            left: false,
+            right: false,
+            mouseX: 0,
+            mouseY: 0,
+            yaw: 0,
+            pitch: 0,
+            velocity: new THREE.Vector3()
+        };
+        let autopilot = {
+            active: false,
+            currentTarget: null,
+            path: [],
+            pathLine: null,
+            dynamicConnections: [],
+            lastUpdate: 0,
+            dwellTimer: 0,
+            isDwelling: false,
+            manualInteractionTimer: 0
+        };
+        
+        // 查询向量闲逛模式相关变量
+        let wanderMode = false;
+        let wanderBtn = null;
+        let wanderVector = null; // 查询向量球体
+        let wanderPath = [];
+        let wanderPathLine = null;
+        let wanderConnections = [];
+        let wanderVelocity = new THREE.Vector3();
+        let wanderBounds = { min: new THREE.Vector3(-10, -5, -10), max: new THREE.Vector3(10, 10, 10) };
+        
+        // 粒子系统相关变量（用于词语切换效果）
+        let transitionParticles = null; // 重命名避免冲突
+        let transitionParticleCount = 100;
+        let transitionParticleData = null; // 粒子数据数组
+
+        function init() {
+            // 场景
+            scene = new THREE.Scene();
+            scene.fog = new THREE.Fog(0x0c0e1a, 50, 200);
+
+            // 相机
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(30, 20, 30);
+
+            // 渲染器
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setClearColor(0x0c0e1a);
+            document.getElementById('container').appendChild(renderer.domElement);
+
+            // 控制器
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.minDistance = 10;
+            controls.maxDistance = 100;
+
+            // 光照
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+            
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(50, 50, 50);
+            scene.add(directionalLight);
+
+            // 创建星空背景
+            createStarfield();
+            
+            // 创建地面网格
+            createGrid();
+            
+            // 创建坐标轴
+            createAxes();
+            
+            // 创建词语节点
+            createWordNodes();
+            
+            // 创建控制面板按钮
+            createControlButtons();
+            
+            // 初始化第一视角模式
+            initFirstPersonMode();
+            
+            // 初始化粒子系统
+            initParticleSystem();
+            
+            // 隐藏加载提示
+            document.getElementById('loading').style.display = 'none';
+            
+            // 开始动画循环
+            animate();
+        }
+
+        function createStarfield() {
+            const particleCount = 2000;
+            const geometry = new THREE.BufferGeometry();
+            const positions = new Float32Array(particleCount * 3);
+            
+            for (let i = 0; i < particleCount * 3; i += 3) {
+                positions[i] = (Math.random() - 0.5) * 400;
+                positions[i + 1] = (Math.random() - 0.5) * 400;
+                positions[i + 2] = (Math.random() - 0.5) * 400;
+            }
+            
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            
+            const material = new THREE.PointsMaterial({
+                color: 0x9fbfff,
+                size: 0.5,
+                transparent: true,
+                opacity: 0.8
+            });
+            
+            particles = new THREE.Points(geometry, material);
+            scene.add(particles);
+        }
+
+        function createGrid() {
+            const gridSize = 40;
+            const divisions = 20;
+            
+            const gridHelper = new THREE.GridHelper(gridSize, divisions, 0x4a9eff, 0x2a3d5a);
+            gridHelper.position.y = -15;
+            scene.add(gridHelper);
+            
+            // 添加地面平面
+            const planeGeometry = new THREE.PlaneGeometry(gridSize, gridSize);
+            const planeMaterial = new THREE.MeshBasicMaterial({
+                color: 0x1a1d2e,
+                transparent: true,
+                opacity: 0.3,
+                side: THREE.DoubleSide
+            });
+            const plane = new THREE.Mesh(planeGeometry, planeMaterial);
+            plane.rotation.x = -Math.PI / 2;
+            plane.position.y = -14.9;
+            scene.add(plane);
+        }
+
+        function createAxes() {
+            const axisLength = 25;
+            
+            // X轴 - 红色
+            const xGeometry = new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(0, 0, 0),
+                new THREE.Vector3(axisLength, 0, 0)
+            ]);
+            const xMaterial = new THREE.LineBasicMaterial({ color: 0xff4a4a });
+            const xAxis = new THREE.Line(xGeometry, xMaterial);
+            scene.add(xAxis);
+            
+            // Y轴 - 绿色
+            const yGeometry = new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(0, 0, 0),
+                new THREE.Vector3(0, axisLength, 0)
+            ]);
+            const yMaterial = new THREE.LineBasicMaterial({ color: 0x4aff4a });
+            const yAxis = new THREE.Line(yGeometry, yMaterial);
+            scene.add(yAxis);
+            
+            // Z轴 - 蓝色
+            const zGeometry = new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(0, 0, 0),
+                new THREE.Vector3(0, 0, axisLength)
+            ]);
+            const zMaterial = new THREE.LineBasicMaterial({ color: 0x4a4aff });
+            const zAxis = new THREE.Line(zGeometry, zMaterial);
+            scene.add(zAxis);
+            
+            // 添加轴标签
+            createAxisLabels();
+        }
+
+        function createAxisLabels() {
+            const loader = new THREE.FontLoader();
+            // 由于字体加载复杂，这里使用简单的几何体代替
+        }
+
+        function createWordNodes() {
+            const sphereRadius = 0.8;
+            const normalColor = 0x888888;
+            const selectedColor = 0xff4a4a;
+            const similarColor = 0xffaa4a;
+            
+            for (const [word, vector] of Object.entries(vectors)) {
+                // 创建球体
+                const geometry = new THREE.SphereGeometry(sphereRadius, 32, 32);
+                const material = new THREE.MeshPhongMaterial({
+                    color: normalColor,
+                    emissive: normalColor,
+                    emissiveIntensity: 0.1,
+                    shininess: 100
+                });
+                const sphere = new THREE.Mesh(geometry, material);
+                
+                // 设置位置（缩放向量坐标以适应场景）
+                sphere.position.set(
+                    vector[0] * 15 - 7.5,
+                    vector[1] * 15,
+                    vector[2] * 15 - 7.5
+                );
+                
+                sphere.userData = { word, vector, originalColor: normalColor };
+                scene.add(sphere);
+                wordMeshes[word] = sphere;
+                
+                // 创建文字标签
+                createTextLabel(word, sphere.position);
+            }
+        }
+
+        function createTextLabel(text, position) {
+            const canvas = document.createElement('canvas');
+            const context = canvas.getContext('2d');
+            canvas.width = 256;
+            canvas.height = 64;
+            
+            // 深色半透明背景
+            context.fillStyle = 'rgba(25, 28, 40, 0.9)';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // 添加边框
+            context.strokeStyle = 'rgba(74, 158, 255, 0.5)';
+            context.lineWidth = 2;
+            context.strokeRect(0, 0, canvas.width, canvas.height);
+            
+            // 白色文字
+            context.fillStyle = '#ffffff';
+            context.font = 'bold 24px Arial';
+            context.textAlign = 'center';
+            context.fillText(text, canvas.width / 2, canvas.height / 2 + 8);
+            
+            const texture = new THREE.CanvasTexture(canvas);
+            const material = new THREE.SpriteMaterial({ map: texture, transparent: true });
+            const sprite = new THREE.Sprite(material);
+            
+            sprite.position.copy(position);
+            sprite.position.y += 2;
+            sprite.scale.set(4, 1, 1);
+            
+            scene.add(sprite);
+            wordLabels[text] = sprite;
+        }
+
+        function createControlButtons() {
+            const container = document.getElementById('word-buttons');
+            
+            Object.keys(vectors).forEach(word => {
+                const button = document.createElement('button');
+                button.className = 'word-button';
+                button.textContent = word;
+                button.onclick = () => selectWord(word);
+                container.appendChild(button);
+            });
+        }
+
+        function selectWord(word) {
+            // 更新按钮状态
+            document.querySelectorAll('.word-button').forEach(btn => {
+                btn.classList.remove('active');
+                if (btn.textContent === word) {
+                    btn.classList.add('active');
+                }
+            });
+            
+            // 清除之前的连线和颜色
+            clearConnections();
+            resetAllColors();
+            
+            selectedWord = word;
+            const targetMesh = wordMeshes[word];
+            const similarWords = getMostSimilarWords(word, 5);
+            
+            // 高亮选中词（红色）
+            targetMesh.material.color.setHex(0xff4a4a);
+            targetMesh.material.emissive.setHex(0xff4a4a);
+            targetMesh.material.emissiveIntensity = 0.3;
+            
+            // 高亮相似词（橙色）并创建连线
+            similarWords.forEach(({ word: similarWord, similarity }) => {
+                const similarMesh = wordMeshes[similarWord];
+                similarMesh.material.color.setHex(0xffaa4a);
+                similarMesh.material.emissive.setHex(0xffaa4a);
+                similarMesh.material.emissiveIntensity = 0.2;
+                
+                // 创建连线
+                createConnection(targetMesh.position, similarMesh.position, similarity);
+            });
+            
+            // 更新信息面板
+            updateInfoPanel(word, similarWords);
+            
+            // 相机平滑移动到目标
+            animateCameraToTarget(targetMesh.position);
+        }
+
+        function clearConnections() {
+            connectionLines.forEach(line => scene.remove(line));
+            connectionLines = [];
+        }
+
+        function resetAllColors() {
+            const normalColor = 0x888888;
+            Object.values(wordMeshes).forEach(mesh => {
+                mesh.material.color.setHex(normalColor);
+                mesh.material.emissive.setHex(normalColor);
+                mesh.material.emissiveIntensity = 0.1;
+            });
+        }
+
+        function createConnection(startPos, endPos, similarity) {
+            const points = [startPos.clone(), endPos.clone()];
+            const geometry = new THREE.BufferGeometry().setFromPoints(points);
+            
+            const opacity = Math.max(0.3, similarity);
+            const material = new THREE.LineBasicMaterial({
+                color: 0xffaa4a,
+                transparent: true,
+                opacity: opacity
+            });
+            
+            const line = new THREE.Line(geometry, material);
+            scene.add(line);
+            connectionLines.push(line);
+        }
+
+        function updateInfoPanel(word, similarWords) {
+            const panel = document.getElementById('info-panel');
+            const selectedDiv = document.getElementById('selected-word');
+            const similarDiv = document.getElementById('similar-words');
+            
+            const vector = vectors[word];
+            selectedDiv.innerHTML = `
+                <p><strong>选中词：</strong>${word}</p>
+                <p><strong>坐标：</strong>(${vector[0].toFixed(2)}, ${vector[1].toFixed(2)}, ${vector[2].toFixed(2)})</p>
+            `;
+            
+            similarDiv.innerHTML = '<p><strong>最相似词语：</strong></p>';
+            similarWords.forEach(({ word: similarWord, similarity }) => {
+                similarDiv.innerHTML += `<p>• ${similarWord}: ${similarity.toFixed(3)}</p>`;
+            });
+            
+            panel.style.display = 'block';
+        }
+
+        function animateCameraToTarget(targetPosition, customCameraPosition = null) {
+            const startPosition = camera.position.clone();
+            const startTarget = controls.target.clone();
+            const duration = 1500;
+            const startTime = Date.now();
+            
+            function updateCamera() {
+                const elapsed = Date.now() - startTime;
+                const progress = Math.min(elapsed / duration, 1);
+                const easeProgress = 1 - Math.pow(1 - progress, 3); // easeOut cubic
+                
+                const endCameraPosition = customCameraPosition || targetPosition.clone().add(new THREE.Vector3(10, 10, 10));
+                camera.position.lerpVectors(startPosition, endCameraPosition, easeProgress);
+                controls.target.lerpVectors(startTarget, targetPosition, easeProgress);
+                controls.update();
+                
+                if (progress < 1) {
+                    requestAnimationFrame(updateCamera);
+                }
+            }
+            
+            updateCamera();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            // 旋转星空背景（注意：这里的particles是星空背景，不是粒子系统）
+            if (particles && particles.type === 'Points') {
+                particles.rotation.y += 0.0002;
+            }
+            
+            // 更新控制器
+            controls.update();
+            
+            // 渲染场景
+            renderer.render(scene, camera);
+        }
+
+        // 窗口大小调整
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+        
+        // ==================== 第一视角模式功能 ====================
+        
+        /**
+         * 初始化第一视角模式按钮和事件
+         */
+        function initFirstPersonMode() {
+            firstPersonBtn = document.getElementById('firstPersonBtn');
+            firstPersonBtn.addEventListener('click', toggleFirstPersonMode);
+            
+            // 查询向量闲逛按钮
+            wanderBtn = document.getElementById('wanderBtn');
+            wanderBtn.addEventListener('click', toggleWanderMode);
+            
+            // 键盘事件监听
+            document.addEventListener('keydown', handleKeyDown);
+            document.addEventListener('keyup', handleKeyUp);
+            
+            // 鼠标锁定和移动事件
+            renderer.domElement.addEventListener('click', () => {
+                if (firstPersonMode) {
+                    renderer.domElement.requestPointerLock();
+                }
+            });
+            
+            document.addEventListener('pointerlockchange', handlePointerLockChange);
+            document.addEventListener('mousemove', handleMouseMove);
+        }
+        
+        // ==================== 查询向量闲逛模式功能 ====================
+        
+        /**
+         * 切换查询向量闲逛模式
+         */
+        function toggleWanderMode() {
+            // 确保模式互斥
+            ensureModeExclusivity('wander');
+            
+            wanderMode = !wanderMode;
+            
+            if (wanderMode) {
+                startWanderMode();
+            } else {
+                stopWanderMode();
+            }
+        }
+        
+        /**
+         * 开始查询向量闲逛模式
+         */
+        function startWanderMode() {
+            wanderBtn.classList.add('active');
+            wanderBtn.textContent = 'Stop Wander';
+            
+            // 创建查询向量可视化球体
+            if (!wanderVector) {
+                const geometry = new THREE.SphereGeometry(0.3, 16, 16);
+                const material = new THREE.MeshPhongMaterial({
+                    color: 0x9b59b6,
+                    emissive: 0x9b59b6,
+                    emissiveIntensity: 0.3,
+                    transparent: true,
+                    opacity: 0.9
+                });
+                wanderVector = new THREE.Mesh(geometry, material);
+                
+                // 随机初始位置
+                wanderVector.position.set(
+                    (Math.random() - 0.5) * 20,
+                    Math.random() * 10,
+                    (Math.random() - 0.5) * 20
+                );
+                
+                scene.add(wanderVector);
+            }
+            
+            // 初始化速度
+            wanderVelocity.set(
+                (Math.random() - 0.5) * 2,
+                (Math.random() - 0.5) * 1,
+                (Math.random() - 0.5) * 2
+            );
+            
+            // 清空路径
+            wanderPath = [];
+            if (wanderPathLine) {
+                scene.remove(wanderPathLine);
+                wanderPathLine = null;
+            }
+            
+            console.log('Query Vector Wander mode started');
+        }
+        
+        /**
+         * 停止查询向量闲逛模式
+         */
+        function stopWanderMode() {
+            wanderBtn.classList.remove('active');
+            wanderBtn.textContent = 'Query Vector Wander';
+            
+            // 移除查询向量
+            if (wanderVector) {
+                scene.remove(wanderVector);
+                wanderVector.geometry.dispose();
+                wanderVector.material.dispose();
+                wanderVector = null;
+            }
+            
+            // 清除路径
+            if (wanderPathLine) {
+                scene.remove(wanderPathLine);
+                wanderPathLine = null;
+            }
+            wanderPath = [];
+            
+            // 清除连接
+            clearWanderConnections();
+            
+            console.log('Query Vector Wander mode stopped');
+        }
+        
+        /**
+         * 更新查询向量闲逛模式
+         */
+        function updateWanderMode(deltaTime) {
+            if (!wanderMode || !wanderVector) return;
+            
+            // 更新位置
+            wanderVector.position.add(wanderVelocity.clone().multiplyScalar(deltaTime));
+            
+            // 边界检测和反弹
+            if (wanderVector.position.x < wanderBounds.min.x || wanderVector.position.x > wanderBounds.max.x) {
+                wanderVelocity.x *= -1;
+                wanderVector.position.x = Math.max(wanderBounds.min.x, Math.min(wanderBounds.max.x, wanderVector.position.x));
+            }
+            if (wanderVector.position.y < wanderBounds.min.y || wanderVector.position.y > wanderBounds.max.y) {
+                wanderVelocity.y *= -1;
+                wanderVector.position.y = Math.max(wanderBounds.min.y, Math.min(wanderBounds.max.y, wanderVector.position.y));
+            }
+            if (wanderVector.position.z < wanderBounds.min.z || wanderVector.position.z > wanderBounds.max.z) {
+                wanderVelocity.z *= -1;
+                wanderVector.position.z = Math.max(wanderBounds.min.z, Math.min(wanderBounds.max.z, wanderVector.position.z));
+            }
+            
+            // 随机改变方向（每2秒）
+            if (Math.random() < deltaTime * 0.5) {
+                wanderVelocity.add(new THREE.Vector3(
+                    (Math.random() - 0.5) * 4,
+                    (Math.random() - 0.5) * 2,
+                    (Math.random() - 0.5) * 4
+                ));
+                wanderVelocity.clampLength(0.5, 3.0); // 限制速度范围
+            }
+            
+            // 添加路径点（每0.5秒）
+            if (Math.random() < deltaTime * 2) {
+                wanderPath.push(wanderVector.position.clone());
+                if (wanderPath.length > 50) { // 限制路径长度
+                    wanderPath.shift();
+                }
+                updateWanderPathLine();
+            }
+            
+            // 更新动态连接
+            updateWanderConnections();
+        }
+        
+        /**
+         * 更新查询向量的动态连接
+         */
+        function updateWanderConnections() {
+            if (!wanderVector) return;
+            
+            // 清除旧的连接
+            clearWanderConnections();
+            
+            // 计算与所有词向量的相似度
+            const queryPos = wanderVector.position;
+            const similarities = [];
+            
+            for (const [word, vector] of Object.entries(vectors)) {
+                const nodePos = wordMeshes[word].position;
+                const distance = queryPos.distanceTo(nodePos);
+                
+                // 将距离转换为相似度（距离越近相似度越高）
+                const similarity = Math.max(0, 1 - distance / 15.0);
+                
+                similarities.push({
+                    word,
+                    similarity,
+                    position: nodePos,
+                    distance
+                });
+            }
+            
+            // 排序并取Top-5
+            similarities.sort((a, b) => b.similarity - a.similarity);
+            const top5 = similarities.slice(0, 5);
+            
+            // 创建动态连接线
+            top5.forEach(({ word, similarity, position, distance }) => {
+                if (similarity < 0.1) return; // 过滤相似度太低的
+                
+                const opacity = Math.max(0.2, Math.min(1.0, similarity));
+                const lineWidth = 1 + similarity * 3;
+                
+                // 创建连接线
+                const points = [queryPos.clone(), position.clone()];
+                const geometry = new THREE.BufferGeometry().setFromPoints(points);
+                
+                // 颜色根据相似度变化（紫色到青色）
+                const color = new THREE.Color().setHSL(0.7 + similarity * 0.3, 0.8, 0.6);
+                
+                const material = new THREE.LineBasicMaterial({
+                    color: color,
+                    transparent: true,
+                    opacity: opacity,
+                    linewidth: lineWidth
+                });
+                
+                const line = new THREE.Line(geometry, material);
+                scene.add(line);
+                wanderConnections.push(line);
+            });
+        }
+        
+        /**
+         * 清除查询向量的动态连接
+         */
+        function clearWanderConnections() {
+            wanderConnections.forEach(line => scene.remove(line));
+            wanderConnections = [];
+        }
+        
+        /**
+         * 更新查询向量的路径线
+         */
+        function updateWanderPathLine() {
+            if (wanderPath.length < 2) return;
+            
+            // 移除旧的路径线
+            if (wanderPathLine) {
+                scene.remove(wanderPathLine);
+            }
+            
+            // 创建新的路径线
+            const geometry = new THREE.BufferGeometry().setFromPoints(wanderPath);
+            const material = new THREE.LineBasicMaterial({
+                color: 0x9b59b6,
+                transparent: true,
+                opacity: 0.7
+            });
+            
+            wanderPathLine = new THREE.Line(geometry, material);
+            scene.add(wanderPathLine);
+        }
+        
+        /**
+         * 切换第一视角模式
+         */
+        function toggleFirstPersonMode() {
+            if (!selectedWord) {
+                alert('请先选择一个查询词！');
+                return;
+            }
+            
+            // 确保模式互斥
+            ensureModeExclusivity('firstPerson');
+            
+            firstPersonMode = !firstPersonMode;
+            
+            if (firstPersonMode) {
+                enterFirstPersonMode();
+            } else {
+                exitFirstPersonMode();
+            }
+        }
+        
+        /**
+         * 进入第一视角模式
+         */
+        function enterFirstPersonMode() {
+            firstPersonBtn.classList.add('active');
+            firstPersonBtn.textContent = 'Exit First-Person [F]';
+            
+            // 保存原始相机状态
+            originalCameraPosition = camera.position.clone();
+            originalControlsTarget = controls.target.clone();
+            
+            // 禁用 OrbitControls
+            controls.enabled = false;
+            
+            // 将相机移动到查询节点的观察位
+            const queryNode = wordMeshes[selectedWord];
+            const observerPosition = getObserverPosition(queryNode.position);
+            camera.position.copy(observerPosition);
+            
+            // 初始化第一视角控制器
+            firstPersonControls.yaw = 0;
+            firstPersonControls.pitch = 0;
+            firstPersonControls.velocity.set(0, 0, 0);
+            
+            // 启动自动游荡
+            startAutopilot();
+            
+            // 锁定鼠标指针
+            renderer.domElement.requestPointerLock();
+        }
+        
+        /**
+         * 退出第一视角模式
+         */
+        function exitFirstPersonMode() {
+            firstPersonBtn.classList.remove('active');
+            firstPersonBtn.textContent = 'Follow Query (First-Person) [F]';
+            
+            // 停止自动游荡
+            stopAutopilot();
+            
+            // 恢复 OrbitControls
+            controls.enabled = true;
+            
+            // 恢复原始相机位姿
+            if (originalCameraPosition && originalControlsTarget) {
+                animateCameraToTarget(originalControlsTarget, originalCameraPosition);
+            }
+            
+            // 退出指针锁定
+            document.exitPointerLock();
+        }
+        
+        /**
+         * 获取节点的观察位置（略微偏离节点中心前方）
+         */
+        function getObserverPosition(nodePosition) {
+            const offset = 0.25; // 前方偏移量
+            return new THREE.Vector3(
+                nodePosition.x + offset,
+                nodePosition.y + offset * 0.5,
+                nodePosition.z + offset
+            );
+        }
+        
+        /**
+         * 处理键盘按下事件
+         */
+        function handleKeyDown(event) {
+            if (!firstPersonMode) return;
+            
+            switch(event.code) {
+                case 'KeyF':
+                    if (!event.repeat) {
+                        toggleFirstPersonMode();
+                    }
+                    break;
+                case 'KeyW':
+                    firstPersonControls.forward = true;
+                    interruptAutopilot();
+                    break;
+                case 'KeyS':
+                    firstPersonControls.backward = true;
+                    interruptAutopilot();
+                    break;
+                case 'KeyA':
+                    firstPersonControls.left = true;
+                    interruptAutopilot();
+                    break;
+                case 'KeyD':
+                    firstPersonControls.right = true;
+                    interruptAutopilot();
+                    break;
+                case 'Escape':
+                    if (firstPersonMode) {
+                        toggleFirstPersonMode();
+                    }
+                    break;
+            }
+        }
+        
+        /**
+         * 处理键盘释放事件
+         */
+        function handleKeyUp(event) {
+            if (!firstPersonMode) return;
+            
+            switch(event.code) {
+                case 'KeyW':
+                    firstPersonControls.forward = false;
+                    break;
+                case 'KeyS':
+                    firstPersonControls.backward = false;
+                    break;
+                case 'KeyA':
+                    firstPersonControls.left = false;
+                    break;
+                case 'KeyD':
+                    firstPersonControls.right = false;
+                    break;
+            }
+        }
+        
+        /**
+         * 处理鼠标移动事件
+         */
+        function handleMouseMove(event) {
+            if (!firstPersonMode || !document.pointerLockElement) return;
+            
+            // 更新视角
+            firstPersonControls.yaw -= event.movementX * 0.002;
+            firstPersonControls.pitch -= event.movementY * 0.002;
+            firstPersonControls.pitch = Math.max(-Math.PI/2, Math.min(Math.PI/2, firstPersonControls.pitch));
+            
+            // 中断自动游荡
+            interruptAutopilot();
+        }
+        
+        /**
+         * 处理指针锁定状态变化
+         */
+        function handlePointerLockChange() {
+            if (!document.pointerLockElement && firstPersonMode) {
+                // 指针解锁时恢复自动游荡计时
+                autopilot.manualInteractionTimer = Date.now();
+            }
+        }
+        
+        /**
+         * 更新第一视角相机
+         */
+        function updateFirstPersonCamera(deltaTime) {
+            if (!firstPersonMode) return;
+            
+            const moveSpeed = 5.0;
+            const direction = new THREE.Vector3();
+            
+            // 计算移动方向
+            if (firstPersonControls.forward) direction.z -= 1;
+            if (firstPersonControls.backward) direction.z += 1;
+            if (firstPersonControls.left) direction.x -= 1;
+            if (firstPersonControls.right) direction.x += 1;
+            
+            // 应用旋转到移动方向
+            if (direction.length() > 0) {
+                direction.normalize();
+                direction.applyAxisAngle(new THREE.Vector3(0, 1, 0), firstPersonControls.yaw);
+                firstPersonControls.velocity.lerp(direction.multiplyScalar(moveSpeed), deltaTime * 5);
+            } else {
+                firstPersonControls.velocity.lerp(new THREE.Vector3(0, 0, 0), deltaTime * 5);
+            }
+            
+            // 更新相机位置
+            camera.position.add(firstPersonControls.velocity.clone().multiplyScalar(deltaTime));
+            
+            // 更新相机朝向
+            const lookDirection = new THREE.Vector3(0, 0, -1);
+            lookDirection.applyAxisAngle(new THREE.Vector3(1, 0, 0), firstPersonControls.pitch);
+            lookDirection.applyAxisAngle(new THREE.Vector3(0, 1, 0), firstPersonControls.yaw);
+            
+            camera.lookAt(camera.position.clone().add(lookDirection));
+            
+            // 检查是否需要恢复自动游荡
+            checkAutopilotRecovery();
+        }
+        
+        /**
+         * 确保两种模式互斥
+         */
+        function ensureModeExclusivity(newMode) {
+            if (newMode === 'firstPerson' && wanderMode) {
+                toggleWanderMode(); // 关闭闲逛模式
+            } else if (newMode === 'wander' && firstPersonMode) {
+                toggleFirstPersonMode(); // 关闭第一视角模式
+            }
+        }
+        
+        /**
+         * 启动自动游荡
+         */
+        function startAutopilot() {
+            if (!firstPersonMode || !selectedWord) return;
+            
+            autopilot.active = true;
+            autopilot.currentTarget = selectedWord;
+            autopilot.lastUpdate = Date.now();
+            autopilot.dwellTimer = 0;
+            autopilot.isDwelling = false;
+            autopilot.manualInteractionTimer = Date.now();
+            
+            // 清除之前的路径
+            if (autopilot.pathLine) {
+                scene.remove(autopilot.pathLine);
+                autopilot.pathLine = null;
+            }
+            autopilot.path = [];
+        }
+        
+        /**
+         * 停止自动游荡
+         */
+        function stopAutopilot() {
+            autopilot.active = false;
+            autopilot.currentTarget = null;
+            
+            // 清除路径
+            if (autopilot.pathLine) {
+                scene.remove(autopilot.pathLine);
+                autopilot.pathLine = null;
+            }
+            autopilot.path = [];
+            
+            // 清除动态连接
+            clearDynamicConnections();
+        }
+        
+        /**
+         * 中断自动游荡（用户交互时调用）
+         */
+        function interruptAutopilot() {
+            if (autopilot.active) {
+                autopilot.active = false;
+                autopilot.manualInteractionTimer = Date.now();
+            }
+        }
+        
+        /**
+         * 检查是否需要恢复自动游荡
+         */
+        function checkAutopilotRecovery() {
+            if (autopilot.active) return;
+            
+            const idleTime = (Date.now() - autopilot.manualInteractionTimer) / 1000;
+            if (idleTime > 2.0) { // 静止2秒后恢复
+                startAutopilot();
+            }
+        }
+        
+        /**
+         * 更新自动游荡
+         */
+        function updateAutopilot(deltaTime) {
+            if (!autopilot.active || !selectedWord) return;
+            
+            const now = Date.now();
+            
+            // 更新动态连接（每秒刷新）
+            if (now - autopilot.lastUpdate > 1000) {
+                updateDynamicConnections();
+                autopilot.lastUpdate = now;
+            }
+            
+            // 如果正在停留，检查停留时间
+            if (autopilot.isDwelling) {
+                autopilot.dwellTimer += deltaTime;
+                if (autopilot.dwellTimer >= 0.8) { // 停留0.8秒
+                    autopilot.isDwelling = false;
+                    autopilot.dwellTimer = 0;
+                    moveToNextNode();
+                }
+                return;
+            }
+            
+            // 移动到当前目标
+            const targetNode = wordMeshes[autopilot.currentTarget];
+            if (!targetNode) return;
+            
+            const targetPosition = getObserverPosition(targetNode.position);
+            const distance = camera.position.distanceTo(targetPosition);
+            
+            if (distance < 0.1) {
+                // 到达目标，开始停留
+                autopilot.isDwelling = true;
+                autopilot.dwellTimer = 0;
+                
+                // 添加路径点
+                autopilot.path.push(targetPosition.clone());
+                updatePathLine();
+            } else {
+                // 计算相似度加权速度
+                const similarity = getSimilarity(selectedWord, autopilot.currentTarget);
+                const speed = 0.5 + similarity * 2.0; // 相似度越高速度越快
+                
+                // 平滑插值移动
+                camera.position.lerp(targetPosition, deltaTime * speed);
+            }
+        }
+        
+        /**
+         * 移动到下一个节点
+         */
+        function moveToNextNode() {
+            const top5 = getMostSimilarWords(selectedWord, 5);
+            if (top5.length === 0) return;
+            
+            // 按相似度加权随机选择下一个目标
+            const totalSimilarity = top5.reduce((sum, item) => sum + item.similarity, 0);
+            let random = Math.random() * totalSimilarity;
+            
+            for (const item of top5) {
+                random -= item.similarity;
+                if (random <= 0) {
+                    autopilot.currentTarget = item.word;
+                    break;
+                }
+            }
+        }
+        
+        /**
+         * 更新动态连接
+         */
+        function updateDynamicConnections() {
+            // 清除旧的动态连接
+            clearDynamicConnections();
+            
+            if (!autopilot.active || !selectedWord) return;
+            
+            const top5 = getMostSimilarWords(selectedWord, 5);
+            const cameraPos = camera.position;
+            
+            top5.forEach(({ word, similarity }) => {
+                const node = wordMeshes[word];
+                if (!node) return;
+                
+                const distance = cameraPos.distanceTo(node.position);
+                const opacity = Math.max(0.1, Math.min(1.0, 1.0 - distance / 10.0));
+                const lineWidth = 1 + similarity * 2;
+                
+                // 创建动态连接线
+                const points = [cameraPos.clone(), node.position.clone()];
+                const geometry = new THREE.BufferGeometry().setFromPoints(points);
+                
+                // 添加脉冲效果
+                const pulseIntensity = 0.5 + 0.5 * Math.sin(Date.now() * 0.005);
+                const material = new THREE.LineBasicMaterial({
+                    color: 0x4a9eff,
+                    transparent: true,
+                    opacity: opacity * pulseIntensity,
+                    linewidth: lineWidth
+                });
+                
+                const line = new THREE.Line(geometry, material);
+                scene.add(line);
+                autopilot.dynamicConnections.push(line);
+            });
+        }
+        
+        /**
+         * 清除动态连接
+         */
+        function clearDynamicConnections() {
+            autopilot.dynamicConnections.forEach(line => scene.remove(line));
+            autopilot.dynamicConnections = [];
+        }
+        
+        /**
+         * 更新路径线
+         */
+        function updatePathLine() {
+            if (autopilot.path.length < 2) return;
+            
+            // 移除旧的路径线
+            if (autopilot.pathLine) {
+                scene.remove(autopilot.pathLine);
+            }
+            
+            // 创建新的路径线
+            const geometry = new THREE.BufferGeometry().setFromPoints(autopilot.path);
+            const material = new THREE.LineBasicMaterial({
+                color: 0x00ff88,
+                transparent: true,
+                opacity: 0.6
+            });
+            
+            autopilot.pathLine = new THREE.Line(geometry, material);
+            scene.add(autopilot.pathLine);
+        }
+        
+        /**
+         * 检查靠近高亮
+         */
+        function checkProximityHighlight() {
+            if (!firstPersonMode || !selectedWord) return;
+            
+            const cameraPos = camera.position;
+            const highlightDistance = 0.3;
+            
+            Object.entries(wordMeshes).forEach(([word, mesh]) => {
+                const distance = cameraPos.distanceTo(mesh.position);
+                
+                if (distance < highlightDistance) {
+                    // 高亮节点
+                    const originalColor = mesh.userData.originalColor;
+                    mesh.material.emissive.setHex(0xffffff);
+                    mesh.material.emissiveIntensity = 0.8;
+                    
+                    // 显示相似度标签
+                    showSimilarityLabel(word, mesh.position);
+                    
+                    // 0.5秒后恢复
+                    setTimeout(() => {
+                        mesh.material.emissive.setHex(originalColor);
+                        mesh.material.emissiveIntensity = 0.1;
+                    }, 500);
+                }
+            });
+        }
+        
+        /**
+         * 显示相似度标签
+         */
+        function showSimilarityLabel(word, position) {
+            const similarity = getSimilarity(selectedWord, word);
+            
+            const canvas = document.createElement('canvas');
+            const context = canvas.getContext('2d');
+            canvas.width = 200;
+            canvas.height = 50;
+            
+            // 纯色背景（非渐变）
+            context.fillStyle = 'rgba(74, 158, 255, 0.9)';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // 白色文字
+            context.fillStyle = '#ffffff';
+            context.font = 'bold 16px Arial';
+            context.textAlign = 'center';
+            context.fillText(`${word}: ${similarity.toFixed(3)}`, canvas.width / 2, canvas.height / 2 + 5);
+            
+            const texture = new THREE.CanvasTexture(canvas);
+            const material = new THREE.SpriteMaterial({ map: texture, transparent: true });
+            const sprite = new THREE.Sprite(material);
+            
+            sprite.position.copy(position);
+            sprite.position.y += 3;
+            sprite.scale.set(3, 0.75, 1);
+            
+            scene.add(sprite);
+            
+            // 2秒后移除标签
+            setTimeout(() => {
+                scene.remove(sprite);
+                texture.dispose();
+                material.dispose();
+            }, 2000);
+        }
+        
+        /**
+         * 获取两个词之间的相似度
+         */
+        function getSimilarity(word1, word2) {
+            if (!vectors[word1] || !vectors[word2]) return 0;
+            return cosineSimilarity(vectors[word1], vectors[word2]);
+        }
+        
+        /**
+         * 动画循环更新（覆盖原有的 animate 函数）
+         */
+        let lastTime = Date.now();
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            const currentTime = Date.now();
+            const deltaTime = (currentTime - lastTime) / 1000;
+            lastTime = currentTime;
+            
+            // 旋转星空背景
+            if (particles) {
+                particles.rotation.y += 0.0002;
+            }
+            
+            // 更新粒子系统
+            updateParticles(deltaTime);
+            
+            // 更新查询向量闲逛模式
+            if (wanderMode) {
+                updateWanderMode(deltaTime);
+            }
+            
+            // 更新第一视角相机
+            if (firstPersonMode) {
+                updateFirstPersonCamera(deltaTime);
+                updateAutopilot(deltaTime);
+                checkProximityHighlight();
+            } else if (!wanderMode) {
+                // 更新控制器（非第一视角且非闲逛模式）
+                controls.update();
+            }
+            
+            // 渲染场景
+            renderer.render(scene, camera);
+        }
+
+        // 鼠标悬停提示
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        const tooltip = document.getElementById('tooltip');
+
+        function onMouseMove(event) {
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+            
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(Object.values(wordMeshes));
+            
+            if (intersects.length > 0) {
+                const word = intersects[0].object.userData.word;
+                const vector = intersects[0].object.userData.vector;
+                
+                tooltip.innerHTML = `
+                    <strong>${word}</strong><br>
+                    坐标: (${vector[0].toFixed(2)}, ${vector[1].toFixed(2)}, ${vector[2].toFixed(2)})
+                `;
+                tooltip.style.display = 'block';
+                tooltip.style.left = event.clientX + 10 + 'px';
+                tooltip.style.top = event.clientY + 10 + 'px';
+            } else {
+                tooltip.style.display = 'none';
+            }
+        }
+
+        window.addEventListener('mousemove', onMouseMove);
+        
+        // ==================== 粒子系统功能 ====================
+        
+        /**
+         * 初始化粒子系统（用于词语切换效果）
+         */
+        function initParticleSystem() {
+            const geometry = new THREE.BufferGeometry();
+            const positions = new Float32Array(transitionParticleCount * 3);
+            const velocities = new Float32Array(transitionParticleCount * 3);
+            const lifetimes = new Float32Array(transitionParticleCount);
+            const sizes = new Float32Array(transitionParticleCount);
+            
+            for (let i = 0; i < transitionParticleCount; i++) {
+                // 初始位置为原点
+                positions[i * 3] = 0;
+                positions[i * 3 + 1] = 0;
+                positions[i * 3 + 2] = 0;
+                
+                // 初始速度为0
+                velocities[i * 3] = 0;
+                velocities[i * 3 + 1] = 0;
+                velocities[i * 3 + 2] = 0;
+                
+                // 生命周期
+                lifetimes[i] = 0;
+                
+                // 随机大小
+                sizes[i] = Math.random() * 3 + 1;
+            }
+            
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geometry.setAttribute('velocity', new THREE.BufferAttribute(velocities, 3));
+            geometry.setAttribute('lifetime', new THREE.BufferAttribute(lifetimes, 1));
+            geometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
+            
+            const material = new THREE.PointsMaterial({
+                color: 0x4a9eff,
+                size: 0.5,
+                transparent: true,
+                opacity: 0.8,
+                blending: THREE.AdditiveBlending,
+                vertexColors: false
+            });
+            
+            transitionParticles = new THREE.Points(geometry, material);
+            transitionParticles.visible = false; // 初始隐藏
+            scene.add(transitionParticles);
+            
+            // 保存粒子数据
+            transitionParticleData = {
+                positions: positions,
+                velocities: velocities,
+                lifetimes: lifetimes,
+                sizes: sizes,
+                geometry: geometry
+            };
+        }
+        
+        /**
+         * 触发粒子效果（词语切换时的过渡动画）
+         * @param {THREE.Vector3} startPosition 起始位置
+         * @param {THREE.Vector3} endPosition 目标位置
+         */
+        function triggerParticleEffect(startPosition, endPosition) {
+            if (!transitionParticles || !transitionParticleData) return;
+            
+            const direction = new THREE.Vector3().subVectors(endPosition, startPosition).normalize();
+            const distance = startPosition.distanceTo(endPosition);
+            
+            // 激活粒子系统
+            transitionParticles.visible = true;
+            
+            // 重置粒子
+            for (let i = 0; i < transitionParticleCount; i++) {
+                // 随机起始位置（在起点周围）
+                const offset = new THREE.Vector3(
+                    (Math.random() - 0.5) * 2,
+                    (Math.random() - 0.5) * 2,
+                    (Math.random() - 0.5) * 2
+                );
+                
+                transitionParticleData.positions[i * 3] = startPosition.x + offset.x;
+                transitionParticleData.positions[i * 3 + 1] = startPosition.y + offset.y;
+                transitionParticleData.positions[i * 3 + 2] = startPosition.z + offset.z;
+                
+                // 设置速度（朝向目标，带随机偏移）
+                const randomOffset = new THREE.Vector3(
+                    (Math.random() - 0.5) * 0.5,
+                    (Math.random() - 0.5) * 0.5,
+                    (Math.random() - 0.5) * 0.5
+                );
+                
+                const velocity = direction.clone().multiplyScalar(distance * 2).add(randomOffset);
+                transitionParticleData.velocities[i * 3] = velocity.x;
+                transitionParticleData.velocities[i * 3 + 1] = velocity.y;
+                transitionParticleData.velocities[i * 3 + 2] = velocity.z;
+                
+                // 重置生命周期
+                transitionParticleData.lifetimes[i] = 1.0;
+            }
+            
+            // 标记需要更新
+            transitionParticleData.geometry.attributes.position.needsUpdate = true;
+            transitionParticleData.geometry.attributes.velocity.needsUpdate = true;
+            transitionParticleData.geometry.attributes.lifetime.needsUpdate = true;
+        }
+        
+        /**
+         * 更新粒子系统（用于词语切换效果）
+         * @param {number} deltaTime 时间增量
+         */
+        function updateParticles(deltaTime) {
+            if (!transitionParticles || !transitionParticleData || !transitionParticles.visible) return;
+            
+            let allDead = true;
+            
+            for (let i = 0; i < transitionParticleCount; i++) {
+                if (transitionParticleData.lifetimes[i] <= 0) continue;
+                
+                allDead = false;
+                
+                // 更新生命周期
+                transitionParticleData.lifetimes[i] -= deltaTime * 2; // 2秒内消失
+                
+                if (transitionParticleData.lifetimes[i] > 0) {
+                    // 更新位置
+                    transitionParticleData.positions[i * 3] += transitionParticleData.velocities[i * 3] * deltaTime;
+                    transitionParticleData.positions[i * 3 + 1] += transitionParticleData.velocities[i * 3 + 1] * deltaTime;
+                    transitionParticleData.positions[i * 3 + 2] += transitionParticleData.velocities[i * 3 + 2] * deltaTime;
+                    
+                    // 速度衰减（模拟阻力）
+                    transitionParticleData.velocities[i * 3] *= 0.98;
+                    transitionParticleData.velocities[i * 3 + 1] *= 0.98;
+                    transitionParticleData.velocities[i * 3 + 2] *= 0.98;
+                    
+                    // 重力效果
+                    transitionParticleData.velocities[i * 3 + 1] -= 2.0 * deltaTime;
+                }
+            }
+            
+            // 如果所有粒子都消失了，隐藏粒子系统
+            if (allDead) {
+                transitionParticles.visible = false;
+            }
+            
+            // 更新材质透明度
+            if (transitionParticles.material) {
+                transitionParticles.material.opacity = allDead ? 0 : 0.8;
+            }
+            
+            // 标记需要更新
+            transitionParticleData.geometry.attributes.position.needsUpdate = true;
+            transitionParticleData.geometry.attributes.lifetime.needsUpdate = true;
+        }
+        
+        /**
+         * 在selectWord函数中调用粒子效果
+         * 覆盖原有的selectWord函数，添加粒子效果
+         */
+        const originalSelectWord = selectWord;
+        selectWord = function(word) {
+            // 保存之前选中的词的位置
+            const prevSelectedMesh = selectedWord ? wordMeshes[selectedWord] : null;
+            const prevPosition = prevSelectedMesh ? prevSelectedMesh.position.clone() : null;
+            
+            // 调用原始的selectWord函数
+            originalSelectWord.call(this, word);
+            
+            // 触发粒子效果
+            const newMesh = wordMeshes[word];
+            if (prevPosition && newMesh) {
+                triggerParticleEffect(prevPosition, newMesh.position);
+            }
+        };
+
+        // 初始化场景
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
